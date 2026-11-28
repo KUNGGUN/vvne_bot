@@ -106,6 +106,7 @@ async def message(
 
 # VVNE BOT - ระบบ Announcement || Slash
 
+ANNOUNCEMENT_AUTHOR = "📢 VVNE・ANNOUNCEMENT"
 ANNOUNCEMENT_COLOR = 0xC97734
 
 
@@ -568,6 +569,204 @@ class AnnouncementBuilderView(discord.ui.View):
             view=None
         )
 
+
+# SLASH COMMAND - ANNOUNCEMENT
+
+@bot.tree.command(
+    name="announcement",
+    description="Create a General or Poll announcement"
+)
+@app_commands.default_permissions(administrator=True)
+@app_commands.checks.has_permissions(administrator=True)
+@app_commands.describe(
+    channel="Select announcement channel",
+    mention_everyone="Mention everyone or not"
+)
+async def announcement(
+    interaction: discord.Interaction,
+    channel: discord.TextChannel,
+    mention_everyone: bool = False
+):
+    embed = discord.Embed(
+        title="📢 VVNE・ANNOUNCEMENT BUILDER",
+        description=(
+            "Select an announcement type to get started 👢 .ᐟ\n\n"
+            "💼 **General**\n"
+            "Create a normal announcement❕\n\n"
+            "🪴 **Poll**\n"
+            "Create an announcement with voting options and emojis :: 🍮"
+        ),
+        color=ANNOUNCEMENT_COLOR
+    )
+
+    await interaction.response.send_message(
+        embed=embed,
+        view=AnnouncementTypeView(
+            channel,
+            mention_everyone
+        ),
+        ephemeral=True
+    )
+
+
+# DELETE ANNOUNCEMENT
+
+@bot.tree.command(
+    name="delete_announcement",
+    description="Delete a VVNE announcement"
+)
+@app_commands.default_permissions(administrator=True)
+@app_commands.checks.has_permissions(administrator=True)
+@app_commands.describe(
+    channel="Select announcement channel",
+    message_id="Announcement Message ID"
+)
+async def delete_announcement(
+    interaction: discord.Interaction,
+    channel: discord.TextChannel,
+    message_id: str
+):
+    if not message_id.isdigit():
+        await interaction.response.send_message(
+            "Please enter a valid Message ID",
+            ephemeral=True
+        )
+        return
+
+    try:
+        announcement_message = await channel.fetch_message(
+            int(message_id)
+        )
+
+        if not is_vvne_announcement(announcement_message):
+            await interaction.response.send_message(
+                "This is not a VVNE BOT announcement",
+                ephemeral=True
+            )
+            return
+
+        await announcement_message.delete()
+
+        await interaction.response.send_message(
+            "Announcement deleted successfully!",
+            ephemeral=True
+        )
+
+    except discord.NotFound:
+        await interaction.response.send_message(
+            "Message not found | Please check the Message ID",
+            ephemeral=True
+        )
+
+    except discord.Forbidden:
+        await interaction.response.send_message(
+            "The bot does not have permission to delete this message",
+            ephemeral=True
+        )
+
+    except discord.HTTPException as error:
+        await interaction.response.send_message(
+            f"An error occurred: {error}",
+            ephemeral=True
+        )
+
+
+# CLOSE VOTING
+
+@bot.tree.command(
+    name="voteing_closed",
+    description="Close voting on an announcement"
+)
+@app_commands.default_permissions(administrator=True)
+@app_commands.checks.has_permissions(administrator=True)
+@app_commands.describe(
+    channel="Select announcement channel",
+    message_id="Announcement Message ID"
+)
+async def voteing_closed(
+    interaction: discord.Interaction,
+    channel: discord.TextChannel,
+    message_id: str
+):
+    if not message_id.isdigit():
+        await interaction.response.send_message(
+            "Please enter a valid Message ID",
+            ephemeral=True
+        )
+        return
+
+    try:
+        poll_message = await channel.fetch_message(
+            int(message_id)
+        )
+
+        if not is_vvne_announcement(poll_message):
+            await interaction.response.send_message(
+                "This is not a VVNE BOT announcement",
+                ephemeral=True
+            )
+            return
+
+        embed = poll_message.embeds[0]
+
+        if not is_poll_announcement(embed):
+            await interaction.response.send_message(
+                "This announcement is not a Poll",
+                ephemeral=True
+            )
+            return
+
+        if "POLL CLOSED" in (embed.footer.text or "").upper():
+            await interaction.response.send_message(
+                "Voting is already closed",
+                ephemeral=True
+            )
+            return
+
+        bot_member = interaction.guild.me
+        permissions = channel.permissions_for(bot_member)
+
+        if not permissions.manage_messages:
+            await interaction.response.send_message(
+                "The bot needs Manage Messages permission",
+                ephemeral=True
+            )
+            return
+
+        embed.description = (
+            (embed.description or "")
+            + "\n\n🐻 **voting closed**"
+        )
+
+        embed.set_footer(
+            text="VVNE・ANNOUNCEMENT | POLL CLOSED"
+        )
+
+        await poll_message.edit(embed=embed)
+        await poll_message.clear_reactions()
+
+        await interaction.response.send_message(
+            "Voting closed successfully!",
+            ephemeral=True
+        )
+
+    except discord.NotFound:
+        await interaction.response.send_message(
+            "Message not found | Please check the Message ID",
+            ephemeral=True
+        )
+
+    except discord.Forbidden:
+        await interaction.response.send_message(
+            "The bot does not have permission to manage this message",
+            ephemeral=True
+        )
+
+    except discord.HTTPException as error:
+        await interaction.response.send_message(
+            f"An error occurred: {error}",
+            ephemeral=True
+        )
 
 # VVNE BOT - ระบบฝากบอก
 
