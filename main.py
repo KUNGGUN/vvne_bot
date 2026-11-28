@@ -108,7 +108,7 @@ async def message(
 
 ANNOUNCEMENT_COLOR = 0xC97734
 
-# Invisible markers for identifying announcements
+# Invisible markers
 ANNOUNCEMENT_MARKER = "\u200b\u200c\u200b\u200c"
 POLL_MARKER = "\u200c\u200b\u200c\u200b"
 CLOSED_MARKER = "\u200b\u200b\u200c\u200c"
@@ -120,11 +120,16 @@ def is_vvne_announcement(message):
     if not bot.user or message.author.id != bot.user.id:
         return False
 
-    return ANNOUNCEMENT_MARKER in message.content
+    if not message.embeds:
+        return False
+
+    footer = message.embeds[0].footer.text or ""
+    return ANNOUNCEMENT_MARKER in footer
 
 
-def is_poll_announcement(message):
-    return POLL_MARKER in message.content
+def is_poll_announcement(embed):
+    footer = embed.footer.text or ""
+    return POLL_MARKER in footer
 
 
 # EMOJI HANDLING
@@ -160,7 +165,6 @@ def get_emoji_key(value):
 class AnnouncementTypeView(discord.ui.View):
     def __init__(self, channel, mention_everyone):
         super().__init__(timeout=180)
-
         self.channel = channel
         self.mention_everyone = mention_everyone
 
@@ -242,7 +246,6 @@ class AnnouncementDetailsModal(discord.ui.Modal):
 class AddVotingOptionModal(discord.ui.Modal):
     def __init__(self, builder):
         super().__init__(title="Add Voting Option")
-
         self.builder = builder
 
         self.option_input = discord.ui.TextInput(
@@ -353,7 +356,7 @@ class AnnouncementBuilderView(discord.ui.View):
                     self.remove_item(item)
                     break
 
-    # Embed ใช้เฉพาะหน้า Preview ตอนสร้างประกาศ
+    # Embed สำหรับ Preview และประกาศจริง
     def create_embed(self):
         description = self.announcement_text
 
@@ -374,32 +377,22 @@ class AnnouncementBuilderView(discord.ui.View):
                     "*Add voting options using the button below*"
                 )
 
-        return discord.Embed(
+        embed = discord.Embed(
             title=self.title,
             description=description,
             color=ANNOUNCEMENT_COLOR
         )
 
-    # ข้อความประกาศจริงที่ส่งลงช่อง Discord
-    def create_announcement_text(self):
-        content = f"**{self.title}**\n\n{self.announcement_text}"
+        # ใช้ Marker สำหรับตรวจสอบประกาศ
+        # ไม่แสดงหัว VVNE・ANNOUNCEMENT
+        footer = ANNOUNCEMENT_MARKER
 
         if self.announcement_type == "poll":
-            content += (
-                "\n\n"
-                "**୨˗ˏˋ react with an emoji to vote❕୨ৎ**\n\n"
-            )
+            footer += POLL_MARKER
 
-            content += "\n".join(
-                f"{emoji}  **{option}**"
-                for option, emoji in self.options
-            )
+        embed.set_footer(text=footer)
 
-            content += POLL_MARKER
-
-        content += ANNOUNCEMENT_MARKER
-
-        return content
+        return embed
 
     async def on_timeout(self):
         for item in self.children:
@@ -472,6 +465,13 @@ class AnnouncementBuilderView(discord.ui.View):
             )
             return
 
+        if not permissions.embed_links:
+            await interaction.response.send_message(
+                "The bot needs Embed Links permission",
+                ephemeral=True
+            )
+            return
+
         if self.mention_everyone and not permissions.mention_everyone:
             await interaction.response.send_message(
                 "The bot needs Mention Everyone permission",
@@ -501,26 +501,16 @@ class AnnouncementBuilderView(discord.ui.View):
                     )
                     return
 
-        announcement_content = self.create_announcement_text()
-
-        if self.mention_everyone:
-            announcement_content = (
-                "@everyone || announcement ﹒ᐟ﹒ᐟ\n\n"
-                + announcement_content
-            )
-
-        if len(announcement_content) > 2000:
-            await interaction.response.send_message(
-                "The announcement is too long. Please shorten the title, message, or poll options.",
-                ephemeral=True
-            )
-            return
-
         await interaction.response.defer(ephemeral=True)
 
         try:
             announcement_message = await self.channel.send(
-                content=announcement_content,
+                content=(
+                    "@everyone || announcement ﹒ᐟ﹒ᐟ"
+                    if self.mention_everyone
+                    else None
+                ),
+                embed=self.create_embed(),
                 allowed_mentions=discord.AllowedMentions(
                     everyone=self.mention_everyone,
                     users=False,
@@ -560,9 +550,9 @@ class AnnouncementBuilderView(discord.ui.View):
         self.stop()
 
         result = (
-            f"Announcement published successfully!\n"
-            f"Channel: {self.channel.mention}\n"
-            f"Message ID: `{announcement_message.id}`"
+            "Announcement published successfully! ୨ৎ\n\n"
+            f"🪴 Channel : {self.channel.mention}\n"
+            f"📎 Message ID : `{announcement_message.id}`"
         )
 
         if reaction_errors:
@@ -715,14 +705,25 @@ async def voteing_closed(
             )
             return
 
-        if not is_poll_announcement(poll_message):
+        if not poll_message.embeds:
+            await interaction.response.send_message(
+                "Announcement Embed not found",
+                ephemeral=True
+            )
+            return
+
+        embed = poll_message.embeds[0]
+
+        if not is_poll_announcement(embed):
             await interaction.response.send_message(
                 "This announcement is not a Poll",
                 ephemeral=True
             )
             return
 
-        if CLOSED_MARKER in poll_message.content:
+        footer = embed.footer.text or ""
+
+        if CLOSED_MARKER in footer:
             await interaction.response.send_message(
                 "Voting is already closed",
                 ephemeral=True
@@ -746,16 +747,18 @@ async def voteing_closed(
             )
             return
 
-        await interaction.response.defer(ephemeral=True)
-
-        await poll_message.edit(
-            content=(
-                poll_message.content
-                + "\n\n🐻 **voting closed**"
-                + CLOSED_MARKER
-            )
+        embed.description = (
+            (embed.description or "")
+            + "\n\n🐻 **voting closed**"
         )
 
+        embed.set_footer(
+            text=footer + CLOSED_MARKER
+        )
+
+        await interaction.response.defer(ephemeral=True)
+
+        await poll_message.edit(embed=embed)
         await poll_message.clear_reactions()
 
         await interaction.followup.send(
@@ -764,28 +767,16 @@ async def voteing_closed(
         )
 
     except discord.NotFound:
-        if interaction.response.is_done():
-            await interaction.followup.send(
-                "Message not found | Please check the Message ID",
-                ephemeral=True
-            )
-        else:
-            await interaction.response.send_message(
-                "Message not found | Please check the Message ID",
-                ephemeral=True
-            )
+        await interaction.response.send_message(
+            "Message not found | Please check the Message ID",
+            ephemeral=True
+        )
 
     except discord.Forbidden:
-        if interaction.response.is_done():
-            await interaction.followup.send(
-                "The bot does not have permission to manage this message",
-                ephemeral=True
-            )
-        else:
-            await interaction.response.send_message(
-                "The bot does not have permission to manage this message",
-                ephemeral=True
-            )
+        await interaction.response.send_message(
+            "The bot does not have permission to manage this message",
+            ephemeral=True
+        )
 
     except discord.HTTPException as error:
         if interaction.response.is_done():
