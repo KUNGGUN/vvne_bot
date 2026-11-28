@@ -106,7 +106,6 @@ async def message(
 
 # VVNE BOT - ระบบ Announcement || Slash
 
-ANNOUNCEMENT_AUTHOR = "📢 VVNE・ANNOUNCEMENT"
 ANNOUNCEMENT_COLOR = 0xC97734
 
 
@@ -386,14 +385,6 @@ class AnnouncementBuilderView(discord.ui.View):
 
         embed.set_author(name=ANNOUNCEMENT_AUTHOR)
 
-        embed.set_footer(
-            text=(
-                "VVNE・ANNOUNCEMENT | POLL"
-                if self.announcement_type == "poll"
-                else "VVNE・ANNOUNCEMENT | GENERAL"
-            )
-        )
-
         return embed
 
     async def on_timeout(self):
@@ -573,7 +564,7 @@ class AnnouncementBuilderView(discord.ui.View):
 # SLASH COMMAND - ANNOUNCEMENT
 
 @bot.tree.command(
-    name="announcement",
+    name="create_announcement",
     description="Create a General or Poll announcement"
 )
 @app_commands.default_permissions(administrator=True)
@@ -588,7 +579,7 @@ async def announcement(
     mention_everyone: bool = False
 ):
     embed = discord.Embed(
-        title="📢 VVNE・ANNOUNCEMENT BUILDER",
+        title="📢 VVNE・ANNOUNCEMENT",
         description=(
             "Select an announcement type to get started 👢 .ᐟ\n\n"
             "💼 **General**\n"
@@ -674,7 +665,7 @@ async def delete_announcement(
 # CLOSE VOTING
 
 @bot.tree.command(
-    name="voteing_closed",
+    name="close_voteing",
     description="Close voting on an announcement"
 )
 @app_commands.default_permissions(administrator=True)
@@ -738,9 +729,6 @@ async def voteing_closed(
             + "\n\n🐻 **voting closed**"
         )
 
-        embed.set_footer(
-            text="VVNE・ANNOUNCEMENT | POLL CLOSED"
-        )
 
         await poll_message.edit(embed=embed)
         await poll_message.clear_reactions()
